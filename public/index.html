@@ -28,28 +28,36 @@
 
 </form>
 
-<p id="status"></p>
+<p id="message"></p>
 
 <script>
 const form = document.getElementById("printForm");
-const status = document.getElementById("status");
+const message = document.getElementById("message");
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  status.innerText = "Creating order...";
 
-  const res = await fetch("/create-order", {
-    method: "POST",
-    body: new FormData(form)
-  });
+  message.textContent = "Creating order...";
 
-  const data = await res.json();
+  const formData = new FormData(form);
 
-  if (data.checkoutUrl) {
-    status.innerText = "Redirecting to payment...";
-    window.location.href = data.checkoutUrl;
-  } else {
-    status.innerText = "Error creating order.";
+  try {
+    const res = await fetch("/create-order", {
+      method: "POST",
+      body: formData
+    });
+
+    const data = await res.json();
+
+    if (data.checkoutUrl) {
+      window.location.href = data.checkoutUrl;
+    } else {
+      message.textContent = "Error creating order.";
+    }
+
+  } catch (err) {
+    console.error(err);
+    message.textContent = "Server error.";
   }
 });
 </script>
