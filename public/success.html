@@ -1,79 +1,41 @@
 <!DOCTYPE html>
 <html>
-
 <head>
-    <title>Payment Successful</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background: #f4f6f8;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-        }
-
-        .box {
-            background: white;
-            padding: 40px;
-            border-radius: 10px;
-            text-align: center;
-            width: 350px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-
-        h2 {
-            color: green;
-        }
-
-        a {
-            display: inline-block;
-            margin-top: 20px;
-            text-decoration: none;
-            background: #007bff;
-            color: white;
-            padding: 10px 20px;
-            border-radius: 6px;
-        }
-    </style>
+  <title>Payment Successful</title>
 </head>
-
 <body>
 
-    <div class="box">
-        <h2>✅ Payment Successful</h2>
-        <p>Your print order has been received.</p>
-        <p>Please go to the counter to collect your print.</p>
+<h2>✅ Payment Successful</h2>
+<p>Your print order has been received.</p>
+<p>Please go to the counter to collect your print.</p>
 
-        <a href="/">Create Another Order</a>
-    </div>
-    
-    <script>
-        (async () => {
+<button onclick="location.href='/'">Create Another Order</button>
 
-            const checkoutId = localStorage.getItem("checkoutId");
-            const code = localStorage.getItem("orderCode");
+<script>
+(async () => {
 
-            if (!checkoutId || !code) {
-                alert("Missing payment reference");
-                return;
-            }
+  const checkoutId = localStorage.getItem("checkoutId");
+  const code = localStorage.getItem("orderCode");
 
-            const res = await fetch(
-                `/verify-payment?checkoutId=${checkoutId}&code=${code}`
-            );
+  if (!checkoutId || !code) {
+    alert("Missing payment reference");
+    return;
+  }
 
-            const data = await res.json();
+  const res = await fetch(
+    `/verify-payment?checkoutId=${checkoutId}&code=${code}`
+  );
 
-            if (!data.paid) {
-                alert("Payment not confirmed yet");
-            } else {
-                console.log("Payment verified");
-            }
+  const data = await res.json();
 
-        })();
-    </script>
+  if (!data.paid) {
+    alert("Payment not confirmed yet");
+  } else {
+    console.log("Payment verified and saved");
+  }
+
+})();
+</script>
 
 </body>
-
 </html>
