@@ -4,6 +4,7 @@ const express = require("express");
 const multer = require("multer");
 const cors = require("cors");
 const path = require("path");
+const fetch = require("node-fetch");   // <-- important
 const { createClient } = require("@supabase/supabase-js");
 
 const app = express();
@@ -18,13 +19,13 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Serve website
+// Serve frontend
 app.use(express.static(path.join(__dirname, "public")));
 
 
-// ==========================
+// =======================
 // CREATE ORDER + PAYMENT
-// ==========================
+// =======================
 app.post("/create-order", upload.single("file"), async (req, res) => {
   try {
 
@@ -38,14 +39,14 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
     // Prices
     const bwPrice = parseInt(process.env.BW_PRICE_CENTS);
     const colorPrice = parseInt(process.env.COLOR_PRICE_CENTS);
-    const pricePerCopy = color === "color" ? colorPrice : bwPrice;
 
+    const pricePerCopy = color === "color" ? colorPrice : bwPrice;
     const totalAmount = pricePerCopy * parseInt(copies);
 
-    // Generate code
+    // Generate short code
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
-    // Save order
+    // Save order in Supabase
     const { error } = await supabase
       .from("print_orders")
       .insert([{
@@ -61,7 +62,7 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       }]);
 
     if (error) {
-      console.error(error);
+      console.error("Supabase error:", error);
       return res.status(500).json({ error: error.message });
     }
 
@@ -88,13 +89,13 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
     });
 
   } catch (err) {
-    console.error(err);
+    console.error("SERVER ERROR:", err);
     res.status(500).json({ error: "Server error" });
   }
 });
 
 
-// Health
+// Health Check
 app.get("/health", (req, res) => {
   res.send("OK");
 });
