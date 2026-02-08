@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>BiTS Paid Printing</title>
+</head>
+<body>
+
+<h2>BiTS Paid Print Service</h2>
+
+<form action="/create-order" method="post" enctype="multipart/form-data">
+
+  <label>Select PDF:</label><br>
+  <input type="file" name="file" accept="application/pdf" required>
+  <br><br>
+
+  <label>Colour Mode:</label><br>
+  <select name="color">
+    <option value="blackwhite">Black & White</option>
+    <option value="color">Colour</option>
+  </select>
+  <br><br>
+
+  <label>Copies:</label><br>
+  <input type="number" name="copies" value="1" min="1">
+  <br><br>
+
+  <button type="submit">Create Order</button>
+
+</form>
+
+</body>
+</html>
