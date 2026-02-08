@@ -7,7 +7,7 @@
 
 <h2>BiTS Paid Print Service</h2>
 
-<form action="/create-order" method="post" enctype="multipart/form-data">
+<form id="printForm" enctype="multipart/form-data">
 
   <label>Select PDF:</label><br>
   <input type="file" name="file" accept="application/pdf" required>
@@ -24,9 +24,35 @@
   <input type="number" name="copies" value="1" min="1">
   <br><br>
 
-  <button type="submit">Create Order</button>
+  <button type="submit">Pay & Print</button>
 
 </form>
+
+<p id="status"></p>
+
+<script>
+const form = document.getElementById("printForm");
+const status = document.getElementById("status");
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  status.innerText = "Creating order...";
+
+  const res = await fetch("/create-order", {
+    method: "POST",
+    body: new FormData(form)
+  });
+
+  const data = await res.json();
+
+  if (data.checkoutUrl) {
+    status.innerText = "Redirecting to payment...";
+    window.location.href = data.checkoutUrl;
+  } else {
+    status.innerText = "Error creating order.";
+  }
+});
+</script>
 
 </body>
 </html>
