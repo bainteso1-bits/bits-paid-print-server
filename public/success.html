@@ -47,21 +47,33 @@
 
         <a href="/">Create Another Order</a>
     </div>
+    
     <script>
-        const params = new URLSearchParams(window.location.search);
-        const checkoutId = params.get("id");
-        const code = localStorage.getItem("orderCode");
+        (async () => {
 
-        fetch(`/verify-payment?checkoutId=${checkoutId}&code=${code}`)
-            .then(res => res.json())
-            .then(data => {
-                if (data.paid) {
-                    console.log("Payment verified");
-                } else {
-                    alert("Payment not confirmed yet");
-                }
-            });
+            const checkoutId = localStorage.getItem("checkoutId");
+            const code = localStorage.getItem("orderCode");
+
+            if (!checkoutId || !code) {
+                alert("Missing payment reference");
+                return;
+            }
+
+            const res = await fetch(
+                `/verify-payment?checkoutId=${checkoutId}&code=${code}`
+            );
+
+            const data = await res.json();
+
+            if (!data.paid) {
+                alert("Payment not confirmed yet");
+            } else {
+                console.log("Payment verified");
+            }
+
+        })();
     </script>
+
 </body>
 
 </html>

@@ -1,90 +1,99 @@
 <!DOCTYPE html>
 <html>
+
 <head>
-  <title>BiTS Paid Printing</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      background: #f2f2f2;
-    }
-    .card {
-      background: white;
-      width: 350px;
-      margin: 80px auto;
-      padding: 30px;
-      border-radius: 8px;
-      box-shadow: 0 0 10px rgba(0,0,0,0.1);
-      text-align: center;
-    }
-    input, select, button {
-      width: 100%;
-      padding: 10px;
-      margin-top: 8px;
-    }
-    button {
-      background: #1f7ae0;
-      color: white;
-      border: none;
-      cursor: pointer;
-    }
-    button:hover {
-      background: #155db3;
-    }
-  </style>
+    <title>BiTS Paid Printing</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f2f2f2;
+        }
+
+        .card {
+            background: white;
+            width: 350px;
+            margin: 80px auto;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+
+        input,
+        select,
+        button {
+            width: 100%;
+            padding: 10px;
+            margin-top: 8px;
+        }
+
+        button {
+            background: #1f7ae0;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #155db3;
+        }
+    </style>
 </head>
 
 <body>
 
-<div class="card">
-  <h2>BiTS Paid Print Service</h2>
-  <p>Black & White and Colour printing supported</p>
+    <div class="card">
+        <h2>BiTS Paid Print Service</h2>
+        <p>Black & White and Colour printing supported</p>
 
-  <form id="printForm" enctype="multipart/form-data">
+        <form id="printForm" enctype="multipart/form-data">
 
-    <label>Select PDF</label>
-    <input type="file" name="file" accept="application/pdf" required>
+            <label>Select PDF</label>
+            <input type="file" name="file" accept="application/pdf" required>
 
-    <label>Colour Mode</label>
-    <select name="color">
-      <option value="blackwhite">Black & White</option>
-      <option value="color">Colour</option>
-    </select>
+            <label>Colour Mode</label>
+            <select name="color">
+                <option value="blackwhite">Black & White</option>
+                <option value="color">Colour</option>
+            </select>
 
-    <label>Copies</label>
-    <input type="number" name="copies" value="1" min="1">
+            <label>Copies</label>
+            <input type="number" name="copies" value="1" min="1">
 
-    <button type="submit">Pay & Print</button>
+            <button type="submit">Pay & Print</button>
 
-  </form>
+        </form>
 
-  <p id="message"></p>
-</div>
+        <p id="message"></p>
+    </div>
 
-<script>
-const form = document.getElementById("printForm");
-const message = document.getElementById("message");
+    <script>
+        const form = document.getElementById("printForm");
+        const message = document.getElementById("message");
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  message.textContent = "Creating order...";
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            message.textContent = "Creating order...";
 
-  const formData = new FormData(form);
+            const formData = new FormData(form);
 
-  const res = await fetch("/create-order", {
-    method: "POST",
-    body: formData
-  });
+            const res = await fetch("/create-order", {
+                method: "POST",
+                body: formData
+            });
 
-  const data = await res.json();
+            const data = await res.json();
 
-  if (data.checkoutUrl) {
-    localStorage.setItem("orderCode", data.code);
-    window.location.href = data.checkoutUrl;
-  } else {
-    message.textContent = "Error creating order.";
-  }
-});
-</script>
+            if (data.checkoutUrl) {
+                localStorage.setItem("orderCode", data.code);
+                localStorage.setItem("checkoutId", data.checkoutId);
+                window.location.href = data.checkoutUrl;
+            } else {
+                message.textContent = "Error creating order.";
+            }
+        });
+    </script>
 
 </body>
+
 </html>

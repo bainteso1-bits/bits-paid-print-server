@@ -90,8 +90,10 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
     // Send checkout + code
     res.json({
       checkoutUrl: yocoData.redirectUrl,
+      checkoutId: yocoData.id,
       code: code
     });
+
 
   } catch (err) {
     console.error(err);
