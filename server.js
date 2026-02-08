@@ -22,12 +22,11 @@ app.use(express.urlencoded({ extended: true }));
 // Serve website
 app.use(express.static(path.join(__dirname, "public")));
 
-// ===============================
-// CREATE ORDER
-// ===============================
+/* ======================================================
+   CREATE ORDER
+====================================================== */
 app.post("/create-order", upload.single("file"), async (req, res) => {
   try {
-
     const file = req.file;
     const { color, copies } = req.body;
 
@@ -36,33 +35,33 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
     }
 
     // Generate short code
-    const code = Math.random()
-      .toString(36)
-      .substring(2, 8)
-      .toUpperCase();
+    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
-    // ---------------------------
     // Upload file to Supabase Storage
-    // ---------------------------
-    const fileExt = path.extname(file.originalname);
-    const storageFileName = `${code}${fileExt}`;
+    const fileBuffer = fs.readFileSync(file.path);
+    const filePath = `${code}/${file.originalname}`;
 
-    const { error: uploadError } = await supabase
-      .storage
+    const { error: uploadError } = await supabase.storage
       .from("paid-print-jobs")
-      .upload(
-        storageFileName,
-        fs.createReadStream(file.path)
-      );
+      .upload(filePath, fileBuffer, {
+        contentType: file.mimetype
+      });
 
     if (uploadError) {
       console.error("UPLOAD ERROR:", uploadError);
       return res.status(500).json({ error: "File upload failed" });
     }
 
-    // ---------------------------
-    // Insert into database
-    // ---------------------------
+    // Pricing
+    const pricePerPage =
+      color === "Color"
+        ? parseInt(process.env.COLOR_PRICE_CENTS)
+        : parseInt(process.env.BW_PRICE_CENTS);
+
+    const pages = 1; // (later can calculate from PDF)
+    const amount = pages * pricePerPage * parseInt(copies);
+
+    // Insert order into database
     const { error: dbError } = await supabase
       .from("print_orders")
       .insert([
@@ -70,30 +69,24 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
           code: code,
           bucket: "paid-print-jobs",
           file_name: file.originalname,
-          file_path: storageFileName,
+          file_path: filePath,
           color_mode: color,
           copies: parseInt(copies),
-          pages: 1,
-          amount_cents: 0,
+          pages: pages,
+          amount_cents: amount,
           status: "pending"
         }
       ]);
 
     if (dbError) {
-      console.error("SUPABASE ERROR:", dbError);
-      return res.status(500).json({
-        error: dbError.message,
-        details: dbError.details,
-        hint: dbError.hint
-      });
+      console.error("DB ERROR:", dbError);
+      return res.status(500).json({ error: "Database insert failed" });
     }
 
-    // ---------------------------
-    // Success
-    // ---------------------------
     res.json({
       success: true,
-      code: code
+      code: code,
+      amount_cents: amount
     });
 
   } catch (err) {
@@ -102,16 +95,16 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
   }
 });
 
-// ===============================
-// HEALTH CHECK
-// ===============================
+/* ======================================================
+   HEALTH CHECK
+====================================================== */
 app.get("/health", (req, res) => {
   res.send("OK");
 });
 
-// ===============================
-// START SERVER
-// ===============================
+/* ======================================================
+   START SERVER
+====================================================== */
 const PORT = process.env.PORT || 10000;
 
 app.listen(PORT, "0.0.0.0", () => {
