@@ -22,7 +22,6 @@ app.use(express.urlencoded({ extended: true }));
 // Serve static site
 app.use(express.static(path.join(__dirname, "public")));
 
-
 // ==========================
 // CREATE ORDER + YOCO PAYMENT
 // ==========================
@@ -36,13 +35,16 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
+    // Pricing
     const bwPrice = Number(process.env.BW_PRICE_CENTS);
     const colorPrice = Number(process.env.COLOR_PRICE_CENTS);
     const pricePerCopy = color === "color" ? colorPrice : bwPrice;
     const totalAmount = pricePerCopy * Number(copies);
 
+    // Generate order code
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
+    // Save order
     const { error } = await supabase
       .from("print_orders")
       .insert([{
@@ -85,11 +87,62 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       return res.status(500).json({ error: "Payment creation failed" });
     }
 
-    res.json({ checkoutUrl: yocoData.redirectUrl });
+    // Send checkout + code
+    res.json({
+      checkoutUrl: yocoData.redirectUrl,
+      code: code
+    });
 
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+// ==========================
+// VERIFY PAYMENT (NO WEBHOOK)
+// ==========================
+app.get("/verify-payment", async (req, res) => {
+  try {
+
+    const { checkoutId, code } = req.query;
+
+    if (!checkoutId || !code) {
+      return res.status(400).json({ error: "Missing parameters" });
+    }
+
+    const yocoRes = await fetch(
+      `https://payments.yoco.com/api/checkouts/${checkoutId}`,
+      {
+        headers: {
+          Authorization: `Bearer ${process.env.YOCO_SECRET_KEY}`
+        }
+      }
+    );
+
+    const yocoData = await yocoRes.json();
+
+    if (yocoData.status === "succeeded") {
+
+      const { error } = await supabase
+        .from("print_orders")
+        .update({ status: "paid" })
+        .eq("code", code);
+
+      if (error) {
+        console.error(error);
+        return res.status(500).json({ error: "Database update failed" });
+      }
+
+      return res.json({ paid: true });
+    }
+
+    res.json({ paid: false });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Verification error" });
   }
 });
 

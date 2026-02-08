@@ -70,22 +70,18 @@ form.addEventListener("submit", async (e) => {
 
   const formData = new FormData(form);
 
-  try {
-    const res = await fetch("/create-order", {
-      method: "POST",
-      body: formData
-    });
+  const res = await fetch("/create-order", {
+    method: "POST",
+    body: formData
+  });
 
-    const data = await res.json();
+  const data = await res.json();
 
-    if (data.checkoutUrl) {
-      window.location.href = data.checkoutUrl;
-    } else {
-      message.textContent = "Error creating order.";
-    }
-  } catch (err) {
-    console.error(err);
-    message.textContent = "Server error.";
+  if (data.checkoutUrl) {
+    localStorage.setItem("orderCode", data.code);
+    window.location.href = data.checkoutUrl;
+  } else {
+    message.textContent = "Error creating order.";
   }
 });
 </script>
