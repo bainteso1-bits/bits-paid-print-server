@@ -51,8 +51,12 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       ]);
 
     if (error) {
-      console.error(error);
-      return res.status(500).json({ error: "Database insert failed" });
+      console.error("SUPABASE ERROR:", error);
+      return res.status(500).json({
+        error: error.message,
+        details: error.details,
+        hint: error.hint
+      });
     }
 
     res.json({
