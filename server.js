@@ -34,7 +34,6 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
     // Generate short code
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
-    // Insert order
     const { error } = await supabase
       .from("print_orders")
       .insert([
@@ -42,8 +41,11 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
           code: code,
           bucket: "paid-print-jobs",
           file_name: file.originalname,
+          file_path: "",
           color_mode: color,
           copies: parseInt(copies),
+          pages: 1,
+          amount_cents: 0,
           status: "pending"
         }
       ]);
