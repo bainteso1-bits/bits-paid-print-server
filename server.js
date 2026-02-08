@@ -4,7 +4,7 @@ const express = require("express");
 const multer = require("multer");
 const cors = require("cors");
 const path = require("path");
-const fetch = require("node-fetch");   // <-- important
+const fetch = require("node-fetch");
 const { createClient } = require("@supabase/supabase-js");
 
 const app = express();
@@ -24,11 +24,10 @@ app.use(express.static(path.join(__dirname, "public")));
 
 
 // =======================
-// CREATE ORDER + PAYMENT
+// CREATE ORDER + YOCO
 // =======================
 app.post("/create-order", upload.single("file"), async (req, res) => {
   try {
-
     const file = req.file;
     const { color, copies } = req.body;
 
@@ -36,34 +35,34 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
-    // Prices
-    const bwPrice = parseInt(process.env.BW_PRICE_CENTS);
-    const colorPrice = parseInt(process.env.COLOR_PRICE_CENTS);
-
+    const bwPrice = Number(process.env.BW_PRICE_CENTS);
+    const colorPrice = Number(process.env.COLOR_PRICE_CENTS);
     const pricePerCopy = color === "color" ? colorPrice : bwPrice;
-    const totalAmount = pricePerCopy * parseInt(copies);
 
-    // Generate short code
+    const totalAmount = pricePerCopy * Number(copies);
+
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
     // Save order in Supabase
     const { error } = await supabase
       .from("print_orders")
-      .insert([{
-        code,
-        bucket: "paid-print-jobs",
-        file_name: file.originalname,
-        file_path: "",
-        color_mode: color,
-        copies: parseInt(copies),
-        pages: 1,
-        amount_cents: totalAmount,
-        status: "pending"
-      }]);
+      .insert([
+        {
+          code,
+          bucket: "paid-print-jobs",
+          file_name: file.originalname,
+          file_path: "",
+          color_mode: color,
+          copies: Number(copies),
+          pages: 1,
+          amount_cents: totalAmount,
+          status: "pending"
+        }
+      ]);
 
     if (error) {
-      console.error("Supabase error:", error);
-      return res.status(500).json({ error: error.message });
+      console.error("SUPABASE:", error);
+      return res.status(500).json({ error: "Database insert failed" });
     }
 
     // Create YOCO checkout
@@ -71,7 +70,7 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${process.env.YOCO_SECRET_KEY}`
+        Authorization: `Bearer ${process.env.YOCO_SECRET_KEY}`
       },
       body: JSON.stringify({
         amount: totalAmount,
@@ -84,18 +83,21 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
 
     const yocoData = await yocoRes.json();
 
-    return res.json({
-      checkoutUrl: yocoData.redirectUrl
-    });
+    if (!yocoData.redirectUrl) {
+      console.error("YOCO:", yocoData);
+      return res.status(500).json({ error: "Payment creation failed" });
+    }
+
+    res.json({ checkoutUrl: yocoData.redirectUrl });
 
   } catch (err) {
-    console.error("SERVER ERROR:", err);
+    console.error(err);
     res.status(500).json({ error: "Server error" });
   }
 });
 
 
-// Health Check
+// Health check
 app.get("/health", (req, res) => {
   res.send("OK");
 });
