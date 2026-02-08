@@ -1,34 +1,99 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8">
   <title>BiTS Paid Printing</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f5f5;
+    }
+
+    .container {
+      max-width: 400px;
+      margin: 60px auto;
+      background: white;
+      padding: 25px;
+      border-radius: 8px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.1);
+    }
+
+    h2 {
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    label {
+      font-weight: bold;
+    }
+
+    input, select, button {
+      width: 100%;
+      padding: 10px;
+      margin-top: 6px;
+      margin-bottom: 15px;
+      font-size: 16px;
+    }
+
+    button {
+      background: #1f7ae0;
+      color: white;
+      border: none;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+
+    button:hover {
+      background: #155ec0;
+    }
+
+    #message {
+      text-align: center;
+      margin-top: 10px;
+      font-weight: bold;
+    }
+
+    .price-hint {
+      font-size: 13px;
+      color: gray;
+      text-align: center;
+      margin-bottom: 10px;
+    }
+  </style>
 </head>
+
 <body>
 
-<h2>BiTS Paid Print Service</h2>
+<div class="container">
 
-<form id="printForm" enctype="multipart/form-data">
+  <h2>BiTS Paid Print Service</h2>
 
-  <label>Select PDF:</label><br>
-  <input type="file" name="file" accept="application/pdf" required>
-  <br><br>
+  <div class="price-hint">
+    Black & White and Colour printing supported
+  </div>
 
-  <label>Colour Mode:</label><br>
-  <select name="color">
-    <option value="blackwhite">Black & White</option>
-    <option value="color">Colour</option>
-  </select>
-  <br><br>
+  <form id="printForm" enctype="multipart/form-data">
 
-  <label>Copies:</label><br>
-  <input type="number" name="copies" value="1" min="1">
-  <br><br>
+    <label>Select PDF</label>
+    <input type="file" name="file" accept="application/pdf" required>
 
-  <button type="submit">Pay & Print</button>
+    <label>Colour Mode</label>
+    <select name="color">
+      <option value="blackwhite">Black & White</option>
+      <option value="color">Colour</option>
+    </select>
 
-</form>
+    <label>Copies</label>
+    <input type="number" name="copies" value="1" min="1">
 
-<p id="message"></p>
+    <button type="submit">Pay & Print</button>
+
+  </form>
+
+  <p id="message"></p>
+
+</div>
 
 <script>
 const form = document.getElementById("printForm");
@@ -37,7 +102,7 @@ const message = document.getElementById("message");
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
 
-  message.textContent = "Creating order...";
+  message.textContent = "Creating order... Please wait";
 
   const formData = new FormData(form);
 
@@ -50,6 +115,7 @@ form.addEventListener("submit", async (e) => {
     const data = await res.json();
 
     if (data.checkoutUrl) {
+      message.textContent = "Redirecting to payment...";
       window.location.href = data.checkoutUrl;
     } else {
       message.textContent = "Error creating order.";
