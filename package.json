@@ -1,7 +1,6 @@
 {
   "name": "paid-print-server",
   "version": "1.0.0",
-  "description": "BiTS Paid Printing Server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

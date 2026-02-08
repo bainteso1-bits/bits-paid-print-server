@@ -19,15 +19,16 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Serve frontend
+// Serve static site
 app.use(express.static(path.join(__dirname, "public")));
 
 
-// =======================
-// CREATE ORDER + YOCO
-// =======================
+// ==========================
+// CREATE ORDER + YOCO PAYMENT
+// ==========================
 app.post("/create-order", upload.single("file"), async (req, res) => {
   try {
+
     const file = req.file;
     const { color, copies } = req.body;
 
@@ -38,27 +39,23 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
     const bwPrice = Number(process.env.BW_PRICE_CENTS);
     const colorPrice = Number(process.env.COLOR_PRICE_CENTS);
     const pricePerCopy = color === "color" ? colorPrice : bwPrice;
-
     const totalAmount = pricePerCopy * Number(copies);
 
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
-    // Save order in Supabase
     const { error } = await supabase
       .from("print_orders")
-      .insert([
-        {
-          code,
-          bucket: "paid-print-jobs",
-          file_name: file.originalname,
-          file_path: "",
-          color_mode: color,
-          copies: Number(copies),
-          pages: 1,
-          amount_cents: totalAmount,
-          status: "pending"
-        }
-      ]);
+      .insert([{
+        code,
+        bucket: "paid-print-jobs",
+        file_name: file.originalname,
+        file_path: "",
+        color_mode: color,
+        copies: Number(copies),
+        pages: 1,
+        amount_cents: totalAmount,
+        status: "pending"
+      }]);
 
     if (error) {
       console.error("SUPABASE:", error);
@@ -97,13 +94,11 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
 });
 
 
-// Health check
+// Health
 app.get("/health", (req, res) => {
   res.send("OK");
 });
 
-
-// Start server
 const PORT = process.env.PORT || 10000;
 
 app.listen(PORT, "0.0.0.0", () => {
