@@ -4,9 +4,15 @@ const express = require("express");
 const multer = require("multer");
 const cors = require("cors");
 const path = require("path");
+const { createClient } = require("@supabase/supabase-js");
 
 const app = express();
 const upload = multer({ dest: "uploads/" });
+const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY
+);
+
 
 app.use(cors());
 app.use(express.json());
@@ -15,21 +21,48 @@ app.use(express.urlencoded({ extended: true }));
 // Serve website
 app.use(express.static(path.join(__dirname, "public")));
 
-// Upload endpoint
-app.post("/create-order", upload.single("file"), (req, res) => {
+app.post("/create-order", upload.single("file"), async (req, res) => {
 
-  const file = req.file;
-  const { color, copies } = req.body;
+  try {
+    const file = req.file;
+    const { color, copies } = req.body;
 
-  if (!file) {
-    return res.status(400).send("No file uploaded.");
+    if (!file) {
+      return res.status(400).json({ error: "No file uploaded" });
+    }
+
+    // Generate short code
+    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+    // Insert order
+    const { error } = await supabase
+      .from("print_orders")
+      .insert([
+        {
+          code: code,
+          bucket: "paid-print-jobs",
+          file_name: file.originalname,
+          color_mode: color,
+          copies: parseInt(copies),
+          status: "pending"
+        }
+      ]);
+
+    if (error) {
+      console.error(error);
+      return res.status(500).json({ error: "Database insert failed" });
+    }
+
+    res.json({
+      success: true,
+      code: code
+    });
+
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Server error" });
   }
 
-  console.log("File:", file.originalname);
-  console.log("Color:", color);
-  console.log("Copies:", copies);
-
-  res.send("✅ Order received successfully!");
 });
 
 // Health check
