@@ -27,6 +27,7 @@ app.use(express.static(path.join(__dirname, "public")));
 // ==========================
 app.post("/create-order", upload.single("file"), async (req, res) => {
   try {
+
     const file = req.file;
     const { color, copies } = req.body;
 
@@ -34,18 +35,23 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
+    // Pricing
     const bwPrice = Number(process.env.BW_PRICE_CENTS);
     const colorPrice = Number(process.env.COLOR_PRICE_CENTS);
     const pricePerCopy = color === "color" ? colorPrice : bwPrice;
     const totalAmount = pricePerCopy * Number(copies);
 
+    // Generate order code
     const code = Math.random().toString(36).substring(2, 8).toUpperCase();
 
+    // Save order
     const { error } = await supabase
       .from("print_orders")
       .insert([{
         code,
+        bucket: "paid-print-jobs",
         file_name: file.originalname,
+        file_path: "",
         color_mode: color,
         copies: Number(copies),
         pages: 1,
@@ -54,10 +60,11 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
       }]);
 
     if (error) {
-      console.error(error);
+      console.error("SUPABASE:", error);
       return res.status(500).json({ error: "Database insert failed" });
     }
 
+    // Create YOCO checkout
     const yocoRes = await fetch("https://payments.yoco.com/api/checkouts", {
       method: "POST",
       headers: {
@@ -75,14 +82,14 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
 
     const yocoData = await yocoRes.json();
 
-    if (!yocoData.redirectUrl || !yocoData.id) {
-      console.error("YOCO ERROR:", yocoData);
+    if (!yocoData.redirectUrl) {
+      console.error("YOCO:", yocoData);
       return res.status(500).json({ error: "Payment creation failed" });
     }
 
+    // Send checkout + code
     res.json({
       checkoutUrl: yocoData.redirectUrl,
-      checkoutId: yocoData.id,
       code: code
     });
 
@@ -94,7 +101,7 @@ app.post("/create-order", upload.single("file"), async (req, res) => {
 
 
 // ==========================
-// VERIFY PAYMENT
+// VERIFY PAYMENT (NO WEBHOOK)
 // ==========================
 app.get("/verify-payment", async (req, res) => {
   try {
@@ -118,10 +125,15 @@ app.get("/verify-payment", async (req, res) => {
 
     if (yocoData.status === "succeeded") {
 
-      await supabase
+      const { error } = await supabase
         .from("print_orders")
         .update({ status: "paid" })
         .eq("code", code);
+
+      if (error) {
+        console.error(error);
+        return res.status(500).json({ error: "Database update failed" });
+      }
 
       return res.json({ paid: true });
     }
