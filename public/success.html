@@ -1,79 +1,22 @@
-<!DOCTYPE html>
-<html>
-
-<head>
-    <title>Payment Successful</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background: #f4f6f8;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-        }
-
-        .box {
-            background: white;
-            padding: 40px;
-            border-radius: 10px;
-            text-align: center;
-            width: 350px;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-
-        h2 {
-            color: green;
-        }
-
-        a {
-            display: inline-block;
-            margin-top: 20px;
-            text-decoration: none;
-            background: #007bff;
-            color: white;
-            padding: 10px 20px;
-            border-radius: 6px;
-        }
-    </style>
-</head>
-
-<body>
-
-    <div class="box">
-        <h2>✅ Payment Successful</h2>
-        <p>Your print order has been received.</p>
-        <p>Please go to the counter to collect your print.</p>
-
-        <a href="/">Create Another Order</a>
-    </div>
-
-    <script>
-        (async () => {
-
-            const checkoutId = localStorage.getItem("checkoutId");
-            const code = localStorage.getItem("orderCode");
-
-            if (!checkoutId || !code) {
-                alert("Missing payment reference");
-                return;
-            }
-
-            const res = await fetch(
-                `/verify-payment?checkoutId=${checkoutId}&code=${code}`
-            );
-
-            const data = await res.json();
-
-            if (!data.paid) {
-                alert("Payment not confirmed yet");
-            } else {
-                console.log("Payment verified");
-            }
-
-        })();
-    </script>
-
-</body>
-
-</html>
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BiTS Payment Status</title>
+<style>body{font-family:Arial;background:#f4f6f8;min-height:100vh;margin:0;display:grid;place-items:center;padding:16px}.box{background:#fff;padding:32px;border-radius:12px;text-align:center;width:min(100%,420px);box-shadow:0 0 15px #0001}a{display:inline-block;margin-top:18px;background:#0875d1;color:#fff;padding:12px 18px;border-radius:7px;text-decoration:none}</style></head>
+<body><main class="box"><h2 id="heading">Checking payment...</h2><p id="message">Please wait while we verify your payment with Yoco.</p><a href="/">Create another order</a></main>
+<script>
+(async()=>{
+ const params=new URLSearchParams(location.search);
+ const checkoutId=params.get("checkoutId")||localStorage.getItem("checkoutId");
+ const code=params.get("code")||localStorage.getItem("orderCode");
+ const heading=document.getElementById("heading"),message=document.getElementById("message");
+ if(!checkoutId||!code){heading.textContent="Payment reference missing";message.textContent="Please ask the BiTS attendant to check your order.";return;}
+ for(let attempt=0;attempt<20;attempt++){
+  try{
+   const response=await fetch(`/verify-payment?checkoutId=${encodeURIComponent(checkoutId)}&code=${encodeURIComponent(code)}`);
+   const data=await response.json();
+   if(response.ok&&data.paid){heading.textContent="✅ Payment verified";message.textContent="Your print order has been received. Please collect your print.";localStorage.removeItem("checkoutId");localStorage.removeItem("orderCode");return;}
+  }catch(e){}
+  await new Promise(r=>setTimeout(r,2000));
+ }
+ heading.textContent="Payment not yet confirmed";
+ message.textContent="Your payment has not been verified. Do not pay again immediately. Please ask the attendant to check the order reference: "+code;
+})();
+</script></body></html>

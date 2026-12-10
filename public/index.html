@@ -1,98 +1,30 @@
 <!DOCTYPE html>
-<html>
-<head>
-  <title>BiTS Paid Printing</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      background:#f2f2f2;
-    }
-    .card {
-      width: 360px;
-      margin: 60px auto;
-      background: #fff;
-      padding: 25px;
-      border-radius: 10px;
-      box-shadow: 0 0 10px rgba(0,0,0,0.1);
-    }
-    input, select, button {
-      width: 100%;
-      padding: 10px;
-      margin-top: 6px;
-    }
-    button {
-      background:#1f7ae0;
-      color:#fff;
-      border:none;
-      border-radius:6px;
-      font-size:16px;
-      cursor:pointer;
-    }
-    button:hover {
-      background:#145fc1;
-    }
-    #message {
-      margin-top:15px;
-      text-align:center;
-    }
-  </style>
-</head>
-<body>
-
-<div class="card">
-  <h2>BiTS Paid Print Service</h2>
-  <p>Black & White and Colour printing supported</p>
-
-  <form id="printForm" enctype="multipart/form-data">
-
-    <label>Select PDF</label>
-    <input type="file" name="file" accept="application/pdf" required>
-
-    <label>Colour Mode</label>
-    <select name="color">
-      <option value="blackwhite">Black & White</option>
-      <option value="color">Colour</option>
-    </select>
-
-    <label>Copies</label>
-    <input type="number" name="copies" value="1" min="1">
-
-    <button type="submit">Pay & Print</button>
-  </form>
-
-  <p id="message"></p>
-</div>
-
-<script>
-const form = document.getElementById("printForm");
-const message = document.getElementById("message");
-
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  message.textContent = "Creating order...";
-
-  const formData = new FormData(form);
-
-  try {
-    const res = await fetch("/create-order", {
-      method: "POST",
-      body: formData
-    });
-
-    const data = await res.json();
-
-    if (data.checkoutUrl) {
-      window.location.href = data.checkoutUrl;
-    } else {
-      message.textContent = "Error creating order.";
-    }
-
-  } catch (err) {
-    console.error(err);
-    message.textContent = "Server error.";
-  }
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BiTS Paid Printing</title>
+<style>
+*{box-sizing:border-box}body{font-family:Arial,sans-serif;background:#f2f2f2;margin:0;min-height:100vh;display:grid;place-items:center;padding:16px}
+.card{width:min(100%,430px);background:#fff;padding:26px;border-radius:14px;box-shadow:0 8px 28px #0001}
+label{display:block;margin-top:14px}input,select,button{width:100%;padding:12px;margin-top:7px;font-size:16px}
+button{background:#1f7ae0;color:#fff;border:0;border-radius:7px;cursor:pointer}#message{min-height:24px;text-align:center}
+</style></head><body><main class="card">
+<h2>BiTS Paid Print Service</h2><p>Black & White and Colour printing supported.</p>
+<form id="printForm" enctype="multipart/form-data">
+<label>Select PDF<input type="file" name="file" accept="application/pdf" required></label>
+<label>Colour mode<select name="color"><option value="blackwhite">Black & White</option><option value="color">Colour</option></select></label>
+<label>Pages in this job<input type="number" name="pages" value="1" min="1" max="500" required></label>
+<label>Copies<input type="number" name="copies" value="1" min="1" max="100" required></label>
+<button type="submit">Pay & Print</button></form><p id="message" aria-live="polite"></p>
+</main><script>
+const form=document.getElementById("printForm"),message=document.getElementById("message");
+form.addEventListener("submit",async e=>{
+ e.preventDefault();message.textContent="Creating order...";
+ try{
+  const response=await fetch("/create-order",{method:"POST",body:new FormData(form)});
+  const data=await response.json();
+  if(!response.ok||!data.checkoutUrl||!data.checkoutId||!data.orderCode)throw new Error(data.error||"Could not create checkout");
+  localStorage.setItem("checkoutId",data.checkoutId);
+  localStorage.setItem("orderCode",data.orderCode);
+  window.location.href=data.checkoutUrl;
+ }catch(err){message.textContent=err.message;}
 });
-</script>
-
-</body>
-</html>
+</script></body></html>
