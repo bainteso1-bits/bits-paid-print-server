@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -9,500 +8,212 @@ const fs = require("fs");
 const crypto = require("crypto");
 const { createClient } = require("@supabase/supabase-js");
 
-// node-fetch v3 compatibility
-const fetch = (...args) =>
-  import("node-fetch").then(({ default: fetch }) => fetch(...args));
-
+const fetchFn = (...args) => import("node-fetch").then(({ default: fetch }) => fetch(...args));
 const app = express();
-const PORT = process.env.PORT || 10000;
-
-const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
-const BUCKET = process.env.SUPABASE_BUCKET || "paid-print-jobs";
-
-const uploadDir = path.join(__dirname, "uploads");
-fs.mkdirSync(uploadDir, { recursive: true });
-
+fs.mkdirSync(path.join(__dirname, "uploads"), { recursive: true });
 const upload = multer({
-  dest: uploadDir,
-  limits: {
-    fileSize: 25 * 1024 * 1024,
-    files: 1
-  },
-  fileFilter: (req, file, cb) => {
-    const valid =
-      file.mimetype === "application/pdf" ||
-      path.extname(file.originalname).toLowerCase() === ".pdf";
-
-    if (!valid) {
-      return cb(new Error("Only PDF files are accepted."));
-    }
-
+  dest: path.join(__dirname, "uploads"),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype !== "application/pdf") return cb(new Error("Only PDF files are accepted"));
     cb(null, true);
   }
 });
 
-// Environment validation
-if (!process.env.SUPABASE_URL ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-  throw new Error("Missing Supabase environment variables.");
+if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.YOCO_SECRET_KEY) {
+  console.warn("Missing one or more required environment variables: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, YOCO_SECRET_KEY");
 }
 
-if (!process.env.YOCO_SECRET_KEY) {
-  throw new Error("Missing YOCO_SECRET_KEY.");
-}
-
-if (!PUBLIC_BASE_URL) {
-  throw new Error("Missing PUBLIC_BASE_URL.");
-}
-
-// Supabase connection
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY,
-  {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false
-    }
-  }
-);
-
+const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
-
-// Serve website
 app.use(express.static(path.join(__dirname, "public")));
 
-// ======================================
-// PRICES (AMOUNTS IN CENTS)
-// ======================================
+const PRICE_RAND = { blackwhite: 2, color: 6, copy: 2, scan: 2 };
+const toCents = (rand) => Math.round(rand * 100);
+const makeCode = () => crypto.randomBytes(4).toString("hex").toUpperCase();
 
-const PRICES = {
-  blackwhite: Number(process.env.BW_PRICE_CENTS || 200),
-  color: Number(process.env.COLOR_PRICE_CENTS || 600),
-  copy: Number(process.env.COPY_PRICE_CENTS || 200),
-  scan: Number(process.env.SCAN_PRICE_CENTS || 200)
-};
-
-// ======================================
-// HELPER FUNCTIONS
-// ======================================
-
-function positiveInt(value, name, max = 500) {
-  const number = Number(value);
-
-  if (
-    !Number.isSafeInteger(number) ||
-    number < 1 ||
-    number > max
-  ) {
-    throw new Error(
-      `${name} must be between 1 and ${max}.`
-    );
-  }
-
-  return number;
+function validPositiveInt(value, max = 500) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
 }
-
-function generateOrderCode() {
-  return crypto.randomBytes(4).toString("hex").toUpperCase();
+function getPrice(service, colorMode, pages, copies) {
+  const rate = service === "scan" ? PRICE_RAND.scan : ((service === "copy" || service === "id-copy") ? PRICE_RAND.copy : (colorMode === "color" ? PRICE_RAND.color : PRICE_RAND.blackwhite));
+  return toCents(rate * pages * copies);
 }
-
-async function removeLocalFile(filePath) {
-  if (!filePath) return;
-
-  try {
-    await fs.promises.unlink(filePath);
-  } catch (error) {
-    console.error("Temporary file cleanup:", error.message);
-  }
-}
-
-// Yoco API request
-async function yocoRequest(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
+async function createYocoCheckout({ amountCents, code, description }) {
+  const base = process.env.PUBLIC_BASE_URL;
+  if (!base) throw new Error("PUBLIC_BASE_URL is not configured");
+  const response = await fetchFn("https://payments.yoco.com/api/checkouts", {
+    method: "POST",
     headers: {
-      Authorization: `Bearer ${process.env.YOCO_SECRET_KEY}`,
       "Content-Type": "application/json",
-      ...(options.headers || {})
-    }
+      "Authorization": `Bearer ${process.env.YOCO_SECRET_KEY}`
+    },
+    body: JSON.stringify({
+      amount: amountCents,
+      currency: "ZAR",
+      successUrl: `${base}/success.html?code=${encodeURIComponent(code)}`,
+      cancelUrl: `${base}/cancel.html?code=${encodeURIComponent(code)}`,
+      metadata: { order_code: code }
+    })
   });
-
-  const raw = await response.text();
-
-  let data = {};
-
-  try {
-    data = raw ? JSON.parse(raw) : {};
-  } catch {
-    data = { raw };
-  }
-
+  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    console.error("YOCO ERROR:", data);
-
-    throw new Error(
-      data.message || `Yoco returned HTTP ${response.status}`
-    );
+    console.error("YOCO CREATE CHECKOUT ERROR", response.status, data);
+    throw new Error(data.message || data.error || `Yoco checkout failed (${response.status})`);
   }
-
+  if (!data.id || !data.redirectUrl) throw new Error("Yoco response did not include checkout ID and redirect URL");
   return data;
 }
-
-function handleError(res, error) {
-  console.error("SERVER ERROR:", error);
-
-  res.status(500).json({
-    success: false,
-    error: "Server error. Please try again."
+async function verifyYocoCheckout(checkoutId, code) {
+  const response = await fetchFn(`https://payments.yoco.com/api/checkouts/${encodeURIComponent(checkoutId)}`, {
+    headers: { "Authorization": `Bearer ${process.env.YOCO_SECRET_KEY}` }
   });
-}
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || `Yoco verification failed (${response.status})`);
 
-// ======================================
-// HEALTH CHECK
-// ======================================
+  const { data: order, error } = await supabase
+    .from("print_orders")
+    .select("code, amount_cents, status")
+    .eq("code", code)
+    .maybeSingle();
+  if (error) throw error;
+  if (!order) throw new Error("Order not found");
 
-app.get("/health", (req, res) => {
-  res.json({
-    success: true,
-    message: "BiTS Paid Print Server is running."
-  });
-});
+  const metadataCode = data.metadata?.order_code || data.metadata?.orderCode;
+  const status = String(data.status || "").toLowerCase();
+  const paid = ["completed", "succeeded", "successful", "paid"].includes(status);
+  const amountMatches = Number(data.amount) === Number(order.amount_cents);
+  const currencyMatches = String(data.currency || "").toUpperCase() === "ZAR";
 
-// ======================================
-// CREATE ORDER AND YOCO CHECKOUT
-// ======================================
-
-app.post("/create-order", upload.single("file"), async (req, res) => {
-  let localFile = req.file?.path;
-  let storagePath = null;
-  let orderCode = null;
-  let orderSaved = false;
-
-  try {
-    const file = req.file;
-
-    if (!file) {
-      return res.status(400).json({
-        success: false,
-        error: "Please select a PDF file."
-      });
-    }
-
-    const color =
-      req.body.color === "color" ? "color" : "blackwhite";
-
-    const copies = positiveInt(
-      req.body.copies || 1,
-      "Copies",
-      100
-    );
-
-    const pages = positiveInt(
-      req.body.pages || 1,
-      "Pages",
-      500
-    );
-
-    const pricePerPage = PRICES[color];
-
-    const totalAmount = pricePerPage * pages * copies;
-
-    if (
-      !Number.isSafeInteger(totalAmount) ||
-      totalAmount <= 0
-    ) {
-      throw new Error("Invalid order amount.");
-    }
-
-    orderCode = generateOrderCode();
-
-    const safeFileName = path
-      .basename(file.originalname)
-      .replace(/[^a-zA-Z0-9._-]/g, "_");
-
-    storagePath =
-      `${orderCode}/${Date.now()}_${safeFileName}`;
-
-    // Upload PDF to Supabase Storage
-    const fileBuffer = await fs.promises.readFile(localFile);
-
-    const { error: storageError } = await supabase.storage
-      .from(BUCKET)
-      .upload(storagePath, fileBuffer, {
-        contentType: "application/pdf",
-        upsert: false
-      });
-
-    if (storageError) {
-      throw new Error(
-        `Supabase upload failed: ${storageError.message}`
-      );
-    }
-
-    // Save order in Supabase database
-    const { error: insertError } = await supabase
-      .from("print_orders")
-      .insert([{
-        code: orderCode,
-        bucket: BUCKET,
-        file_name: safeFileName,
-        file_path: storagePath,
-        color_mode: color,
-        copies: copies,
-        pages: pages,
-        amount_cents: totalAmount,
-        status: "pending"
-      }]);
-
-    if (insertError) {
-      throw new Error(
-        `Order database error: ${insertError.message}`
-      );
-    }
-
-    orderSaved = true;
-
-    // Create Yoco checkout
-    const checkout = await yocoRequest(
-      "https://payments.yoco.com/api/checkouts",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          amount: totalAmount,
-          currency: "ZAR",
-
-          successUrl:
-            `${PUBLIC_BASE_URL}/success.html?code=${encodeURIComponent(orderCode)}`,
-
-          cancelUrl:
-            `${PUBLIC_BASE_URL}/cancel.html?code=${encodeURIComponent(orderCode)}`,
-
-          metadata: {
-            order_code: orderCode
-          }
-        })
-      }
-    );
-
-    if (!checkout.id || !checkout.redirectUrl) {
-      throw new Error(
-        "Yoco did not return the checkout details."
-      );
-    }
-
-    return res.json({
-      success: true,
-      checkoutId: checkout.id,
-      orderCode: orderCode,
-      checkoutUrl: checkout.redirectUrl,
-      amountCents: totalAmount,
-      amount: (totalAmount / 100).toFixed(2),
-      currency: "ZAR"
-    });
-
-  } catch (error) {
-    if (orderSaved && orderCode) {
-      await supabase
-        .from("print_orders")
-        .update({ status: "checkout_failed" })
-        .eq("code", orderCode);
-    }
-
-    if (storagePath) {
-      await supabase.storage
-        .from(BUCKET)
-        .remove([storagePath]);
-    }
-
-    handleError(res, error);
-
-  } finally {
-    await removeLocalFile(localFile);
-  }
-});
-
-// ======================================
-// VERIFY YOCO PAYMENT
-// NO WEBHOOK - DIRECT YOCO VERIFICATION
-// ======================================
-
-app.get("/verify-payment", async (req, res) => {
-  try {
-    const checkoutId = String(
-      req.query.checkoutId || ""
-    ).trim();
-
-    const code = String(
-      req.query.code || ""
-    ).trim().toUpperCase();
-
-    if (!checkoutId || !code) {
-      return res.status(400).json({
-        paid: false,
-        error: "Missing payment reference."
-      });
-    }
-
-    // Find order
-    const { data: order, error: orderError } =
-      await supabase
-        .from("print_orders")
-        .select(
-          "code, amount_cents, status, bucket, file_path"
-        )
-        .eq("code", code)
-        .maybeSingle();
-
-    if (orderError) {
-      throw new Error(orderError.message);
-    }
-
-    if (!order) {
-      return res.status(404).json({
-        paid: false,
-        error: "Order not found."
-      });
-    }
-
-    if (order.status === "paid") {
-      return res.json({
-        paid: true,
-        code: code,
-        status: "completed"
-      });
-    }
-
-    // Retrieve checkout directly from Yoco
-    const checkout = await yocoRequest(
-      `https://payments.yoco.com/api/checkouts/${encodeURIComponent(checkoutId)}`,
-      { method: "GET" }
-    );
-
-    const checkoutCode = String(
-      checkout.metadata?.order_code || ""
-    ).toUpperCase();
-
-    const correctOrder = checkoutCode === code;
-
-    const correctAmount =
-      Number(checkout.amount) === Number(order.amount_cents);
-
-    const correctCurrency =
-      String(checkout.currency || "").toUpperCase() === "ZAR";
-
-    const paymentCompleted =
-      String(checkout.status || "").toLowerCase() === "completed";
-
-    // Validate payment details
-    if (
-      !correctOrder ||
-      !correctAmount ||
-      !correctCurrency
-    ) {
-      console.error("PAYMENT MISMATCH:", {
-        orderCode: code,
-        checkoutCode,
-        checkoutAmount: checkout.amount,
-        expectedAmount: order.amount_cents,
-        currency: checkout.currency
-      });
-
-      return res.status(409).json({
-        paid: false,
-        error: "Payment does not match this order."
-      });
-    }
-
-    if (!paymentCompleted) {
-      return res.json({
-        paid: false,
-        status: checkout.status || "pending"
-      });
-    }
-
-    // Mark order as paid only after verification
+  if (paid && amountMatches && currencyMatches && metadataCode === code) {
     const { error: updateError } = await supabase
       .from("print_orders")
       .update({ status: "paid" })
-      .eq("code", code)
-      .neq("status", "paid");
-
-    if (updateError) {
-      throw new Error(updateError.message);
-    }
-
-    return res.json({
-      paid: true,
-      code: code,
-      status: "completed"
-    });
-
-  } catch (error) {
-    handleError(res, error);
+      .eq("code", code);
+    if (updateError) throw updateError;
+    return { paid: true, status, amount: data.amount, currency: data.currency };
   }
-});
+  return {
+    paid: false,
+    status: status || "pending",
+    amountMatches,
+    currencyMatches,
+    metadataMatches: metadataCode === code
+  };
+}
 
-// ======================================
-// ORDER STATUS
-// ======================================
-
-app.get("/order-status/:code", async (req, res) => {
+// Existing public paid-print order. It now records the actual PDF in Supabase Storage.
+app.post("/create-order", upload.single("file"), async (req, res) => {
+  let localPath = req.file?.path;
   try {
-    const code = String(
-      req.params.code || ""
-    ).trim().toUpperCase();
+    const file = req.file;
+    if (!file) return res.status(400).json({ error: "No PDF uploaded" });
+    const color = req.body.color === "color" ? "color" : "blackwhite";
+    const copies = validPositiveInt(req.body.copies, 100);
+    const pages = validPositiveInt(req.body.pages || 1, 500);
+    if (!copies || !pages) return res.status(400).json({ error: "Invalid page or copy count" });
 
-    const { data, error } = await supabase
-      .from("print_orders")
-      .select(
-        "code, file_name, color_mode, copies, pages, amount_cents, status"
-      )
-      .eq("code", code)
-      .maybeSingle();
+    const amountCents = getPrice("print", color, pages, copies);
+    const code = makeCode();
+    const storagePath = `${code}/${path.basename(file.originalname).replace(/[^\w.-]/g, "_")}`;
 
-    if (error) {
-      throw new Error(error.message);
+    const fileBuffer = fs.readFileSync(localPath);
+    const { error: storageError } = await supabase.storage
+      .from("paid-print-jobs")
+      .upload(storagePath, fileBuffer, { contentType: "application/pdf", upsert: false });
+    if (storageError) throw storageError;
+
+    const { error: insertError } = await supabase.from("print_orders").insert([{
+      code, bucket: "paid-print-jobs", file_name: file.originalname,
+      file_path: storagePath, color_mode: color, copies, pages,
+      amount_cents: amountCents, status: "pending"
+    }]);
+    if (insertError) {
+      await supabase.storage.from("paid-print-jobs").remove([storagePath]);
+      throw insertError;
     }
 
-    if (!data) {
-      return res.status(404).json({
-        success: false,
-        error: "Order not found."
-      });
-    }
-
-    res.json({
-      success: true,
-      order: data
+    const checkout = await createYocoCheckout({
+      amountCents, code, description: `BiTS print order ${code}`
     });
-
-  } catch (error) {
-    handleError(res, error);
+    return res.json({
+      checkoutUrl: checkout.redirectUrl,
+      checkoutId: checkout.id,
+      orderCode: code,
+      amount: amountCents / 100
+    });
+  } catch (err) {
+    console.error("CREATE ORDER ERROR:", err);
+    return res.status(500).json({ error: err.message || "Could not create order" });
+  } finally {
+    if (localPath) fs.promises.unlink(localPath).catch(() => {});
   }
 });
 
-// ======================================
-// ERROR HANDLER
-// ======================================
+// Kiosk orders: charge is calculated on the server, never trusted from the kiosk UI.
+app.post("/kiosk/create-checkout", async (req, res) => {
+  try {
+    const service = String(req.body.service || "");
+    const allowed = ["usb-print", "phone-print", "copy", "id-copy", "scan"];
+    if (!allowed.includes(service)) return res.status(400).json({ error: "Invalid service" });
 
-app.use((error, req, res, next) => {
-  console.error("REQUEST ERROR:", error);
+    const pages = validPositiveInt(req.body.pages, 500);
+    const copies = validPositiveInt(req.body.copies || 1, 100);
+    const colorMode = req.body.colorMode === "color" ? "color" : "blackwhite";
+    if (!pages || !copies) return res.status(400).json({ error: "Invalid pages or copies" });
+    if (service === "scan" && copies !== 1) return res.status(400).json({ error: "Scan copies must be 1" });
 
-  res.status(400).json({
-    success: false,
-    error: error.message || "Invalid request."
-  });
+    const priceService = service === "scan" ? "scan" : service;
+    const amountCents = getPrice(priceService, colorMode, pages, copies);
+    const code = makeCode();
+
+    const { error } = await supabase.from("print_orders").insert([{
+      code,
+      bucket: "paid-print-jobs",
+      file_name: `KIOSK-${service}`,
+      file_path: "",
+      color_mode: service === "scan" ? "scan" : colorMode,
+      copies,
+      pages,
+      amount_cents: amountCents,
+      status: "pending"
+    }]);
+    if (error) throw error;
+
+    const checkout = await createYocoCheckout({
+      amountCents, code, description: `BiTS ${service} ${code}`
+    });
+    return res.json({
+      checkoutUrl: checkout.redirectUrl,
+      checkoutId: checkout.id,
+      orderCode: code,
+      amount: amountCents / 100,
+      amountCents
+    });
+  } catch (err) {
+    console.error("KIOSK CHECKOUT ERROR:", err);
+    return res.status(500).json({ error: err.message || "Could not create kiosk checkout" });
+  }
 });
 
-// ======================================
-// START SERVER
-// ======================================
-
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `BiTS Paid Print Server running on port ${PORT}`
-  );
+// Called by the kiosk and success page. A redirect alone never marks an order paid.
+app.get("/verify-payment", async (req, res) => {
+  try {
+    const checkoutId = String(req.query.checkoutId || "");
+    const code = String(req.query.code || "");
+    if (!checkoutId || !code) return res.status(400).json({ paid: false, error: "Missing checkoutId or code" });
+    const result = await verifyYocoCheckout(checkoutId, code);
+    return res.json(result);
+  } catch (err) {
+    console.error("VERIFY PAYMENT ERROR:", err);
+    return res.status(500).json({ paid: false, error: "Payment verification unavailable" });
+  }
 });
+
+app.get("/health", (_req, res) => res.json({ ok: true }));
+
+const PORT = process.env.PORT || 10000;
+app.listen(PORT, "0.0.0.0", () => console.log(`BiTS Paid Print Server running on ${PORT}`));
